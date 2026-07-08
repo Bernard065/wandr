@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --forest: #1c3a2b;
+  --forest-mid: #2d5a3d;
+  --moss: #4a7c59;
+  --sage: #8db89a;
+  --cream: #f4efe6;
+  --amber: #d4a843;
+  --rose: #c2697a;
+}
+
+body {
+  background: #f7f4f0;
+  color: #1a2e1f;
+}

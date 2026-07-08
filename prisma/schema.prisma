@@ -1,0 +1,513 @@
+// Wandr — Prisma schema
+// PostgreSQL 16 + PostGIS extension for geospatial queries
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// ────────────────────────────────────────────────────────
+// IDENTITY
+// ────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  avatar       String?
+  username     String?  @unique
+  bio          String?
+  country      String?
+  passwordHash String?  @map("password_hash")
+  authProvider AuthProvider @default(LOCAL) @map("auth_provider")
+  isVerified   Boolean  @default(false) @map("is_verified")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  refreshTokens   RefreshToken[]
+  ownedCouple     Couple?         @relation("CoupleOwner")
+  partnerCouple   Couple?         @relation("ManagedPartner")
+  tripMembers     TripMember[]
+  uploadedPhotos  Photo[]
+  uploadedVideos  Video[]
+  bucketListItems BucketListItem[]
+  wishlistItems   WishlistItem[]
+  notifications   Notification[]
+  comments        Comment[]
+  likes           Like[]
+  paidExpenses    Expense[]
+
+  @@map("users")
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+  APPLE
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  userAgent String?  @map("user_agent")
+  expiresAt DateTime @map("expires_at")
+  rotatedAt DateTime? @map("rotated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Couple {
+  id               String   @id @default(uuid())
+  ownerId          String   @unique @map("owner_id")
+  partnerId        String?  @unique @map("partner_id")
+  relationshipName String?  @map("relationship_name")
+  anniversary      DateTime?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  owner   User  @relation("CoupleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  partner User? @relation("ManagedPartner", fields: [partnerId], references: [id])
+
+  trips Trip[]
+
+  @@map("couples")
+}
+
+// ────────────────────────────────────────────────────────
+// TRIPS
+// ────────────────────────────────────────────────────────
+
+model Trip {
+  id            String       @id @default(uuid())
+  coupleId      String       @map("couple_id")
+  title         String
+  slug          String       @unique
+  description   String?
+  coverPhoto    String?      @map("cover_photo")
+  startDate     DateTime?    @map("start_date")
+  endDate       DateTime?    @map("end_date")
+  visibility    Visibility   @default(PRIVATE)
+  countryCount  Int          @default(0) @map("country_count")
+  cityCount     Int          @default(0) @map("city_count")
+  distance      Float?       // km
+  budget        Decimal?     @db.Decimal(10, 2)
+  rating        Int?         // 1-5
+  status        TripStatus   @default(PLANNING)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  couple        Couple        @relation(fields: [coupleId], references: [id], onDelete: Cascade)
+  members       TripMember[]
+  locations      Location[]
+  tripActivities TripActivity[]
+  hikingTrails   HikingTrail[]
+  expenses       Expense[]
+  restaurants    Restaurant[]
+  comments       Comment[]
+  photos         Photo[]
+  videos         Video[]
+  journals       Journal[]
+  memories       Memory[]
+
+  @@index([coupleId, startDate(sort: Desc)])
+  @@map("trips")
+}
+
+enum Visibility {
+  PRIVATE
+  PARTNER
+  PUBLIC
+}
+
+enum TripStatus {
+  PLANNING
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+model TripMember {
+  tripId String   @map("trip_id")
+  userId String   @map("user_id")
+  role   TripRole @default(VIEWER)
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, userId])
+  @@map("trip_members")
+}
+
+enum TripRole {
+  OWNER
+  PARTNER
+  EDITOR
+  VIEWER
+}
+
+// ────────────────────────────────────────────────────────
+// LOCATIONS (PostGIS geometry)
+// ────────────────────────────────────────────────────────
+
+model Location {
+  id        String    @id @default(uuid())
+  tripId    String    @map("trip_id")
+  name      String
+  country   String
+  city      String?
+  latitude  Float
+  longitude Float
+  arrival   DateTime?
+  departure DateTime?
+  notes     String?
+  placeType PlaceType @map("place_type")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  trip          Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  photos        Photo[]
+  videos        Video[]
+  journals      Journal[]
+  memories      Memory[]
+  hikingTrails  HikingTrail[]
+  restaurants   Restaurant[]
+
+  @@index([tripId])
+  @@map("locations")
+}
+
+enum PlaceType {
+  MOUNTAIN
+  BEACH
+  CITY
+  FOREST
+  DESERT
+  LAKE
+  NATIONAL_PARK
+  ISLAND
+  OTHER
+}
+
+// ────────────────────────────────────────────────────────
+// MEDIA
+// ────────────────────────────────────────────────────────
+
+model Photo {
+  id            String   @id @default(uuid())
+  tripId        String   @map("trip_id")
+  locationId    String?  @map("location_id")
+  uploadedById  String   @map("uploaded_by")
+  url           String   // R2 object key
+  thumbnail     String?  // R2 thumbnail key
+  width         Int?
+  height        Int?
+  camera        String?
+  takenAt       DateTime? @map("taken_at")
+  latitude      Float?
+  longitude     Float?
+  favorite      Boolean  @default(false)
+  caption       String?
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  trip       Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location   Location? @relation(fields: [locationId], references: [id])
+  uploadedBy User      @relation(fields: [uploadedById], references: [id])
+  likes      Like[]
+
+  @@index([tripId, sortOrder])
+  @@index([locationId])
+  @@map("photos")
+}
+
+model Video {
+  id           String   @id @default(uuid())
+  tripId       String   @map("trip_id")
+  locationId   String?  @map("location_id")
+  uploadedById String   @map("uploaded_by")
+  duration     Int?     // seconds
+  size         BigInt?  // bytes
+  url          String
+  thumbnail    String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  trip       Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location   Location? @relation(fields: [locationId], references: [id])
+  uploadedBy User      @relation(fields: [uploadedById], references: [id])
+
+  @@index([tripId])
+  @@map("videos")
+}
+
+// ────────────────────────────────────────────────────────
+// JOURNALS + MEMORIES
+// ────────────────────────────────────────────────────────
+
+model Journal {
+  id         String   @id @default(uuid())
+  tripId     String   @map("trip_id")
+  locationId String?  @map("location_id")
+  title      String?
+  content    String
+  mood       Mood?
+  weather    Json?    // { temp, condition }
+  aiGenerated Boolean @default(false) @map("ai_generated")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id])
+
+  @@index([tripId, createdAt(sort: Desc)])
+  @@map("journals")
+}
+
+enum Mood {
+  AMAZED
+  HAPPY
+  CALM
+  SURPRISED
+  SAD
+}
+
+model Memory {
+  id          String   @id @default(uuid())
+  tripId      String   @map("trip_id")
+  locationId  String?  @map("location_id")
+  title       String
+  description String?
+  emotion     Mood?
+  favorite    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id])
+  likes    Like[]
+
+  @@index([tripId])
+  @@map("memories")
+}
+
+// ────────────────────────────────────────────────────────
+// ACTIVITIES
+// ────────────────────────────────────────────────────────
+
+model Activity {
+  id       String           @id @default(uuid())
+  name     String
+  icon     String?
+  category ActivityCategory
+
+  tripActivities TripActivity[]
+
+  @@map("activities")
+}
+
+enum ActivityCategory {
+  HIKE
+  FOOD
+  CULTURE
+  ADVENTURE
+  RELAXATION
+  WILDLIFE
+  PHOTOGRAPHY
+  OTHER
+}
+
+model TripActivity {
+  tripId     String  @map("trip_id")
+  activityId String  @map("activity_id")
+  completed  Boolean @default(false)
+  rating     Int?    // 1-5
+  notes      String?
+
+  trip     Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  activity Activity @relation(fields: [activityId], references: [id])
+
+  @@id([tripId, activityId])
+  @@map("trip_activities")
+}
+
+// ────────────────────────────────────────────────────────
+// HIKING TRAILS
+// ────────────────────────────────────────────────────────
+
+model HikingTrail {
+  id            String     @id @default(uuid())
+  tripId        String     @map("trip_id")
+  locationId    String?    @map("location_id")
+  name          String
+  distance      Float      // km
+  duration      Int?       // minutes
+  elevationGain Float?     @map("elevation_gain") // metres
+  highestPoint  Float?     @map("highest_point")  // metres
+  difficulty    Difficulty @default(MODERATE)
+  gpxFile       String?    @map("gpx_file") // R2 key
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id])
+
+  @@index([tripId])
+  @@map("hiking_trails")
+}
+
+enum Difficulty {
+  EASY
+  MODERATE
+  HARD
+  EXTREME
+}
+
+// ────────────────────────────────────────────────────────
+// FINANCE
+// ────────────────────────────────────────────────────────
+
+model Expense {
+  id          String          @id @default(uuid())
+  tripId      String          @map("trip_id")
+  category    ExpenseCategory
+  amount      Decimal         @db.Decimal(10, 2)
+  currency    String          @default("USD")
+  description String?
+  paidById    String          @map("paid_by")
+  receipt     String?         // R2 key
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  trip   Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  paidBy User @relation(fields: [paidById], references: [id])
+
+  @@index([tripId])
+  @@map("expenses")
+}
+
+enum ExpenseCategory {
+  ACCOMMODATION
+  FOOD
+  TRANSPORT
+  GEAR
+  ACTIVITIES
+  PARK_FEES
+  MISC
+}
+
+model Restaurant {
+  id         String   @id @default(uuid())
+  tripId     String   @map("trip_id")
+  locationId String?  @map("location_id")
+  name       String
+  rating     Int?     // 1-5
+  notes      String?
+  photos     String[] // R2 keys
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id])
+
+  @@index([tripId])
+  @@map("restaurants")
+}
+
+// ────────────────────────────────────────────────────────
+// WISHLIST + BUCKET LIST
+// ────────────────────────────────────────────────────────
+
+model BucketListItem {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  title     String
+  country   String?
+  priority  Priority @default(MEDIUM)
+  completed Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("bucket_list")
+}
+
+model WishlistItem {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  destination String
+  notes       String?
+  priority    Priority @default(MEDIUM)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("wishlist")
+}
+
+enum Priority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// ────────────────────────────────────────────────────────
+// SOCIAL
+// ────────────────────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  title     String
+  message   String
+  type      NotificationType
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  ANNIVERSARY
+  ON_THIS_DAY
+  TRIP_INVITE
+  COMMENT
+  LIKE
+  SYSTEM
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  tripId    String   @map("trip_id")
+  userId    String   @map("user_id")
+  comment   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@map("comments")
+}
+
+model Like {
+  id       String  @id @default(uuid())
+  userId   String  @map("user_id")
+  memoryId String? @map("memory_id")
+  photoId  String? @map("photo_id")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memory Memory? @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  photo  Photo?  @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, memoryId])
+  @@unique([userId, photoId])
+  @@map("likes")
+}
