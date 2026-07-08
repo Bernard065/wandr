@@ -79,8 +79,8 @@ export async function makeAppWithMap() {
   app.decorate("authenticate", async (req: any) => {
     req.user = { sub: "u1", email: "test@example.com" };
   });
-  const module = await import("../modules/map/router");
-  const mapRoutes = module.default;
+  const module = await import("../modules/map/router.js");
+  const mapRoutes = module.default as any;
   await app.register(mapRoutes, { prefix: "/api/v1/map" });
   return app;
 }

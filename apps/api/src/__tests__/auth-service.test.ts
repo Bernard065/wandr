@@ -50,8 +50,9 @@ describe("auth service", () => {
     const raw = await issueRefreshToken("u1", "ua");
     expect(typeof raw).toBe("string");
     // ensure create called with tokenHash (sha256 hex)
-    const called = prismaMocks.refreshCreate.mock.calls[0][0];
-    expect(called.data.tokenHash).toHaveLength(64);
+    const called = prismaMocks.refreshCreate.mock.calls[0]?.[0];
+    expect(called).toBeDefined();
+    expect((called as any).data.tokenHash).toHaveLength(64);
   });
 
   it("rotateRefreshToken validates and rotates token", async () => {
@@ -73,8 +74,9 @@ describe("auth service", () => {
   it("revokeRefreshToken calls deleteMany with hashed token", async () => {
     const raw = "sometoken";
     await revokeRefreshToken(raw);
-    const called = prismaMocks.refreshDeleteMany.mock.calls[0][0];
+    const called = prismaMocks.refreshDeleteMany.mock.calls[0]?.[0];
+    expect(called).toBeDefined();
     // ensure tokenHash property provided
-    expect(called.where.tokenHash).toBeDefined();
+    expect((called as any).where.tokenHash).toBeDefined();
   });
 });
